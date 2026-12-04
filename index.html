@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Darts Scoreboard — N-Round High Score</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ==================== SETUP VIEW ==================== -->
+    <section id="view-setup" class="view active">
+      <div class="setup-shell">
+        <div class="brand-header">
+          <div class="brand-badge">🎯 N-ROUND HIGH SCORE</div>
+          <h1>Darts Scoreboard</h1>
+          <p class="subtitle">Interactive Board · Live Leader Tracking · Final-Round Clutch Math</p>
+        </div>
+
+        <div class="setup-card">
+          <div class="setup-section">
+            <div class="section-row">
+              <label class="field-label">Players</label>
+              <button id="btn-add-player" type="button" class="btn btn-ghost btn-sm">+ Add Player</button>
+            </div>
+            <div id="player-inputs" class="player-inputs"></div>
+          </div>
+
+          <div class="setup-section">
+            <label class="field-label" for="rounds-input">Format: Number of Rounds (3 darts each)</label>
+            <div class="rounds-picker">
+              <div class="preset-pills" id="round-presets">
+                <button type="button" class="pill" data-rounds="5">5 Rounds</button>
+                <button type="button" class="pill active" data-rounds="10">10 Rounds</button>
+                <button type="button" class="pill" data-rounds="15">15 Rounds</button>
+                <button type="button" class="pill" data-rounds="20">20 Rounds</button>
+              </div>
+              <div class="custom-round-box">
+                <span>Custom:</span>
+                <input id="rounds-input" type="number" min="1" max="50" value="10" />
+              </div>
+            </div>
+          </div>
+
+          <div class="setup-actions">
+            <button id="btn-start-match" type="button" class="btn btn-primary btn-lg">
+              Start Match →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MATCH ARENA VIEW ==================== -->
+    <section id="view-match" class="view">
+      <!-- Single-Line Top Bar (Heading + Clutch Status + Controls) -->
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="topbar-left">
+            <span class="logo-mini">🎯 Darts Scoreboard</span>
+            <span id="round-badge" class="round-badge">ROUND 1 / 10</span>
+          </div>
+
+          <div id="clutch-banner" class="clutch-inline mode-tied">
+            <span id="clutch-headline" class="clutch-headline">All square at 0</span>
+            <span id="clutch-detail" class="clutch-detail">Round 1 of 10</span>
+          </div>
+
+          <div class="topbar-right">
+            <button id="btn-toggle-audio" type="button" class="btn btn-ghost btn-sm" title="Toggle voice & sounds">
+              🔊 Audio On
+            </button>
+            <button id="btn-new-game" type="button" class="btn btn-ghost btn-sm">New Match</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Arena Grid (Exact Viewport Height) -->
+      <main class="arena-grid">
+        <!-- LEFT LANE: Scorecards + Now Throwing + Scrollable Round-by-Round -->
+        <div class="arena-left">
+          <!-- Player Score Cards -->
+          <div id="scoreboard-cards" class="scoreboard-cards"></div>
+
+          <!-- Active Turn Panel -->
+          <div class="turn-card">
+            <div class="turn-header">
+              <div class="turn-player-row">
+                <span class="turn-eyebrow">NOW THROWING</span>
+                <h2 id="active-player-name">Player 1</h2>
+              </div>
+              <div class="turn-total-box">
+                <span class="turn-eyebrow">TURN</span>
+                <span id="turn-total" class="turn-total">0</span>
+              </div>
+            </div>
+
+            <div id="edit-hint" class="edit-hint hidden">
+              Editing Dart <strong id="edit-slot-num">1</strong> — click any segment on the board to replace it
+              <button id="btn-cancel-edit" type="button" class="btn-link">Cancel</button>
+            </div>
+
+            <!-- 3 Dart Slots -->
+            <div id="dart-slots" class="dart-slots">
+              <button type="button" class="dart-slot" data-slot="0">
+                <span class="slot-index">Dart 1</span>
+                <span class="slot-label">—</span>
+                <span class="slot-pts"></span>
+              </button>
+              <button type="button" class="dart-slot" data-slot="1">
+                <span class="slot-index">Dart 2</span>
+                <span class="slot-label">—</span>
+                <span class="slot-pts"></span>
+              </button>
+              <button type="button" class="dart-slot" data-slot="2">
+                <span class="slot-index">Dart 3</span>
+                <span class="slot-label">—</span>
+                <span class="slot-pts"></span>
+              </button>
+            </div>
+
+            <!-- Action Controls -->
+            <div class="turn-actions">
+              <button id="btn-undo" type="button" class="btn btn-secondary" title="Shortcut: Z">
+                ↩ Undo
+              </button>
+              <button id="btn-miss" type="button" class="btn btn-secondary" title="Shortcut: M">
+                Miss (0)
+              </button>
+              <button id="btn-next-turn" type="button" class="btn btn-primary btn-next" title="Shortcut: Space / Enter">
+                Next Player →
+              </button>
+            </div>
+          </div>
+
+          <!-- Round-by-Round History (Fills remaining lane height & scrolls internally) -->
+          <div class="history-card">
+            <div class="card-header-row">
+              <h3>Round-by-Round Scorecard</h3>
+            </div>
+            <div class="history-table-wrap">
+              <table id="history-table" class="history-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT LANE: Full-Height Interactive Dartboard -->
+        <div class="arena-right">
+          <div class="panel-card board-panel">
+            <div class="card-header-row">
+              <h3>Tap Board to Score</h3>
+              <span id="hover-readout" class="hover-readout">Hover any segment</span>
+            </div>
+            <div id="interactive-board-container" class="board-container"></div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- ==================== MATCH OVER MODAL ==================== -->
+    <div id="modal-winner" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop"></div>
+      <div class="modal-content winner-modal">
+        <div class="winner-trophy">🏆</div>
+        <h2 id="winner-headline">Player Wins!</h2>
+        <p id="winner-sub" class="winner-sub"></p>
+        <div id="winner-stats" class="winner-stats"></div>
+        <div class="winner-actions">
+          <button id="btn-winner-undo" type="button" class="btn btn-ghost">↩ Undo Last Turn</button>
+          <button id="btn-rematch" type="button" class="btn btn-primary">Rematch (Same Players)</button>
+          <button id="btn-winner-new" type="button" class="btn btn-secondary">New Setup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
