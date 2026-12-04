@@ -17,6 +17,17 @@
           <p class="subtitle">Interactive Board · Live Leader Tracking · Final-Round Clutch Math</p>
         </div>
 
+        <div id="resume-banner" class="resume-banner hidden">
+          <div class="resume-info">
+            <span class="resume-tag">IN PROGRESS</span>
+            <strong id="resume-summary">Round 1 / 10</strong>
+          </div>
+          <div class="resume-actions">
+            <button id="btn-resume-active" type="button" class="btn btn-primary btn-sm">Resume →</button>
+            <button id="btn-discard-active" type="button" class="btn btn-ghost btn-sm" title="Discard active match">✕</button>
+          </div>
+        </div>
+
         <div class="setup-card">
           <div class="setup-section">
             <div class="section-row">
@@ -46,6 +57,9 @@
             <button id="btn-start-match" type="button" class="btn btn-primary btn-lg">
               Start Match →
             </button>
+            <button id="btn-setup-saved" type="button" class="btn btn-secondary btn-lg">
+              📂 Saved Games (<span id="saved-count-setup">0</span>)
+            </button>
           </div>
         </div>
       </div>
@@ -67,6 +81,12 @@
           </div>
 
           <div class="topbar-right">
+            <button id="btn-save-match" type="button" class="btn btn-ghost btn-sm" title="Save current match to history">
+              💾 Save
+            </button>
+            <button id="btn-open-saved" type="button" class="btn btn-ghost btn-sm" title="View saved & completed games">
+              📂 Games
+            </button>
             <button id="btn-toggle-audio" type="button" class="btn btn-ghost btn-sm" title="Toggle voice & sounds">
               🔊 Audio On
             </button>
@@ -156,6 +176,26 @@
         </div>
       </main>
     </section>
+
+    <!-- ==================== SAVED GAMES MODAL ==================== -->
+    <div id="modal-saved" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="saved-backdrop"></div>
+      <div class="modal-content saved-modal">
+        <div class="saved-header">
+          <div>
+            <h2>Saved Games</h2>
+            <p class="saved-sub">Live matches auto-save on every dart. Export JSON to back up or move across devices.</p>
+          </div>
+          <div class="saved-header-actions">
+            <button id="btn-export-json" type="button" class="btn btn-secondary btn-sm">⬇ Export JSON</button>
+            <button id="btn-import-json" type="button" class="btn btn-secondary btn-sm">⬆ Import JSON</button>
+            <input id="input-import-file" type="file" accept=".json,application/json" class="hidden" />
+            <button id="btn-close-saved" type="button" class="btn btn-ghost btn-sm">✕</button>
+          </div>
+        </div>
+        <div id="saved-games-list" class="saved-games-list"></div>
+      </div>
+    </div>
 
     <!-- ==================== MATCH OVER MODAL ==================== -->
     <div id="modal-winner" class="modal hidden" role="dialog" aria-modal="true">

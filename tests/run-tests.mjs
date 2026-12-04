@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { RINGS, makeDart, scoreFromNormalized } from '../js/dartboard.js';
 import { DartsGame } from '../js/game.js';
+import {
+  buildExportPayload,
+  clearActiveMatch,
+  deleteSavedMatch,
+  importMatchesFromPayload,
+  listSavedMatches,
+  loadActiveMatch,
+  saveActiveMatch,
+  saveMatchToHistory,
+} from '../js/storage.js';
 
 let passed = 0;
 function test(name, fn) {
@@ -117,6 +127,53 @@ test('clutch math detects mathematically clinched loss and tie-only scenarios', 
   g.recordDart(makeDart(1, 1));
   const lost = g.getClutchStatus();
   assert.equal(lost.mode, 'clinched-loss');
+});
+
+test('game serialization, active auto-save, match history, and JSON export/import round-trip cleanly', () => {
+  // Minimal in-memory Storage mock
+  const map = new Map();
+  const mockStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+
+  const g = new DartsGame(['Vivek', 'Partner'], 5);
+  g.recordDart(makeDart(20, 3));
+  g.recordDart(makeDart(19, 1));
+  saveActiveMatch(g, mockStorage);
+
+  // Restore active match and verify state + undo stack survive reload
+  const restored = loadActiveMatch(mockStorage);
+  assert.ok(restored);
+  assert.equal(restored.id, g.id);
+  assert.equal(restored.totalRounds, 5);
+  assert.equal(restored.getPlayerStats(0).totalScore, 79);
+  assert.equal(restored.currentTurnDarts.length, 2);
+  assert.equal(restored.undo(), true);
+  assert.equal(restored.getPlayerStats(0).totalScore, 60);
+
+  // Save to history & export/import into a fresh storage
+  saveMatchToHistory(g, mockStorage);
+  assert.equal(listSavedMatches(mockStorage).length, 1);
+
+  const backup = buildExportPayload(mockStorage);
+  const map2 = new Map();
+  const mockStorage2 = {
+    getItem: (k) => (map2.has(k) ? map2.get(k) : null),
+    setItem: (k, v) => map2.set(k, String(v)),
+    removeItem: (k) => map2.delete(k),
+  };
+
+  const importedCount = importMatchesFromPayload(backup, mockStorage2);
+  assert.equal(importedCount, 1);
+  assert.equal(listSavedMatches(mockStorage2)[0].id, g.id);
+
+  // Delete & clear active
+  deleteSavedMatch(g.id, mockStorage);
+  assert.equal(listSavedMatches(mockStorage).length, 0);
+  clearActiveMatch(mockStorage);
+  assert.equal(loadActiveMatch(mockStorage), null);
 });
 
 console.log(`\nAll ${passed} tests passed!`);

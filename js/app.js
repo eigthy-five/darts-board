@@ -1,14 +1,24 @@
 /**
  * Main Application Controller for Darts Scoreboard.
  * N-Round High Score Darts with Interactive Board, Live Clutch Math,
- * Optional Auto-End Turn (3 darts), and Voice Announcer.
+ * Auto-Save Active Match, Saved Game History, JSON Export/Import, and Voice Announcer.
  */
 
 import { makeDart, renderInteractiveBoard } from './dartboard.js';
 import { DartsGame } from './game.js';
 import { DartsAudio } from './audio.js';
-
-const STORAGE_SETUP_KEY = 'dartsBoard.setup.v1';
+import {
+  buildExportPayload,
+  clearActiveMatch,
+  deleteSavedMatch,
+  importMatchesFromPayload,
+  listSavedMatches,
+  loadActiveMatch,
+  loadSetup,
+  saveActiveMatch,
+  saveMatchToHistory,
+  saveSetup,
+} from './storage.js';
 
 // ================= STATE =================
 let game = null;
@@ -26,13 +36,21 @@ const audio = new DartsAudio();
 const el = {
   viewSetup: document.getElementById('view-setup'),
   viewMatch: document.getElementById('view-match'),
+  resumeBanner: document.getElementById('resume-banner'),
+  resumeSummary: document.getElementById('resume-summary'),
+  btnResumeActive: document.getElementById('btn-resume-active'),
+  btnDiscardActive: document.getElementById('btn-discard-active'),
   playerInputs: document.getElementById('player-inputs'),
   btnAddPlayer: document.getElementById('btn-add-player'),
   roundPresets: document.getElementById('round-presets'),
   roundsInput: document.getElementById('rounds-input'),
   btnStartMatch: document.getElementById('btn-start-match'),
+  btnSetupSaved: document.getElementById('btn-setup-saved'),
+  savedCountSetup: document.getElementById('saved-count-setup'),
 
   roundBadge: document.getElementById('round-badge'),
+  btnSaveMatch: document.getElementById('btn-save-match'),
+  btnOpenSaved: document.getElementById('btn-open-saved'),
   btnToggleAudio: document.getElementById('btn-toggle-audio'),
   btnNewGame: document.getElementById('btn-new-game'),
 
@@ -55,6 +73,14 @@ const el = {
   boardContainer: document.getElementById('interactive-board-container'),
   hoverReadout: document.getElementById('hover-readout'),
 
+  modalSaved: document.getElementById('modal-saved'),
+  savedBackdrop: document.getElementById('saved-backdrop'),
+  btnCloseSaved: document.getElementById('btn-close-saved'),
+  btnExportJson: document.getElementById('btn-export-json'),
+  btnImportJson: document.getElementById('btn-import-json'),
+  inputImportFile: document.getElementById('input-import-file'),
+  savedGamesList: document.getElementById('saved-games-list'),
+
   modalWinner: document.getElementById('modal-winner'),
   winnerHeadline: document.getElementById('winner-headline'),
   winnerSub: document.getElementById('winner-sub'),
@@ -67,28 +93,31 @@ const el = {
 // ================= SETUP SCREEN =================
 let setupPlayers = ['You', 'Partner'];
 
-function loadSavedSetup() {
-  try {
-    const raw = localStorage.getItem(STORAGE_SETUP_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    if (Array.isArray(saved.players) && saved.players.length >= 2) {
-      setupPlayers = saved.players.slice(0, 6);
-    }
-    if (typeof saved.rounds === 'number' && saved.rounds >= 1 && saved.rounds <= 50) {
-      el.roundsInput.value = String(saved.rounds);
-      syncRoundPills(saved.rounds);
-    }
-  } catch {
-    // Ignore storage errors
+function initSavedSetup() {
+  const saved = loadSetup();
+  if (!saved) return;
+  if (Array.isArray(saved.players) && saved.players.length >= 2) {
+    setupPlayers = saved.players.slice(0, 6);
+  }
+  if (typeof saved.rounds === 'number' && saved.rounds >= 1 && saved.rounds <= 50) {
+    el.roundsInput.value = String(saved.rounds);
+    syncRoundPills(saved.rounds);
   }
 }
 
-function saveSetup(players, rounds) {
-  try {
-    localStorage.setItem(STORAGE_SETUP_KEY, JSON.stringify({ players, rounds }));
-  } catch {
-    // Ignore storage errors
+function refreshSetupWidgets() {
+  const savedList = listSavedMatches();
+  el.savedCountSetup.textContent = String(savedList.length);
+
+  const active = loadActiveMatch();
+  if (active && !active.isFinished) {
+    const scoreLine = active.players
+      .map((p, idx) => `${p.name} ${active.getPlayerStats(idx).totalScore}`)
+      .join(' · ');
+    el.resumeSummary.textContent = `Round ${active.currentRound + 1}/${active.totalRounds} — ${scoreLine}`;
+    el.resumeBanner.classList.remove('hidden');
+  } else {
+    el.resumeBanner.classList.add('hidden');
   }
 }
 
@@ -164,21 +193,51 @@ el.btnStartMatch.addEventListener('click', () => {
   startMatch(names, rounds);
 });
 
+el.btnResumeActive.addEventListener('click', () => {
+  const active = loadActiveMatch();
+  if (active) openMatchInstance(active);
+});
+
+el.btnDiscardActive.addEventListener('click', () => {
+  clearActiveMatch();
+  refreshSetupWidgets();
+});
+
 // ================= MATCH FLOW =================
 function startMatch(playerNames, totalRounds) {
+  const fresh = new DartsGame(playerNames, totalRounds);
+  openMatchInstance(fresh);
+}
+
+function openMatchInstance(matchGame) {
   cancelAutoAdvance();
-  game = new DartsGame(playerNames, totalRounds);
+  game = matchGame;
   editingSlotIdx = null;
+
+  persistLiveState();
 
   el.viewSetup.classList.remove('active');
   el.viewMatch.classList.add('active');
   el.modalWinner.classList.add('hidden');
+  el.modalSaved.classList.add('hidden');
 
   if (!boardWidget) {
     boardWidget = renderInteractiveBoard(el.boardContainer, handleBoardClick, handleBoardHover);
   }
 
   renderMatchUI();
+
+  if (game.isFinished) {
+    showWinnerModal();
+  }
+}
+
+function persistLiveState() {
+  if (!game) return;
+  saveActiveMatch(game);
+  if (game.isFinished) {
+    saveMatchToHistory(game);
+  }
 }
 
 function handleBoardHover(dart) {
@@ -247,6 +306,7 @@ function handleBoardClick(dart) {
     game.editCurrentTurnDart(editingSlotIdx, dart);
     audio.playDartSound(dart);
     editingSlotIdx = null;
+    persistLiveState();
     renderMatchUI();
     return;
   }
@@ -259,6 +319,7 @@ function handleBoardClick(dart) {
 
   const res = game.recordDart({ ...dart, source: 'manual' });
   if (res.accepted) {
+    persistLiveState();
     audio.playDartSound(res.dart);
     if (res.turnComplete) {
       audio.playTurnComplete(res.turnTotal);
@@ -277,6 +338,7 @@ function advanceTurn(opts = {}) {
   editingSlotIdx = null;
   const res = game.nextTurn(opts);
 
+  persistLiveState();
   renderMatchUI();
 
   if (res.finished) {
@@ -431,6 +493,136 @@ function showWinnerModal() {
   el.modalWinner.classList.remove('hidden');
 }
 
+// ================= SAVED GAMES MODAL =================
+function openSavedModal() {
+  renderSavedGamesList();
+  el.modalSaved.classList.remove('hidden');
+}
+
+function closeSavedModal() {
+  el.modalSaved.classList.add('hidden');
+  refreshSetupWidgets();
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function renderSavedGamesList() {
+  const list = listSavedMatches();
+  if (list.length === 0) {
+    el.savedGamesList.innerHTML = `
+      <div class="saved-empty">
+        No saved games yet. Completed matches save automatically, or click <strong>💾 Save</strong> anytime during a match.
+      </div>
+    `;
+    return;
+  }
+
+  el.savedGamesList.innerHTML = '';
+  for (const item of list) {
+    const row = document.createElement('div');
+    row.className = 'saved-item';
+
+    const statusText = item.isFinished
+      ? `COMPLETED · ${item.totalRounds}R`
+      : `IN PROGRESS · R${(item.currentRound || 0) + 1}/${item.totalRounds}`;
+
+    const scoresText = (item.players || [])
+      .map((p) => `${item.isFinished && item.winnerName === p.name ? '👑 ' : ''}${escapeHtml(p.name)} ${p.score}`)
+      .join('  ·  ');
+
+    row.innerHTML = `
+      <div class="saved-item-main">
+        <div class="saved-item-top">
+          <span class="saved-status${item.isFinished ? ' done' : ''}">${statusText}</span>
+          <span class="saved-date">${escapeHtml(formatDateTime(item.updatedAt || item.createdAt))}</span>
+        </div>
+        <div class="saved-scores">${scoresText}</div>
+      </div>
+      <div class="saved-item-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-action="load">${item.isFinished ? 'View' : 'Resume'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="delete" title="Delete saved game">✕</button>
+      </div>
+    `;
+
+    row.querySelector('[data-action="load"]').addEventListener('click', () => {
+      try {
+        const loaded = DartsGame.fromJSON(item.data);
+        openMatchInstance(loaded);
+      } catch (err) {
+        alert(`Could not load match: ${err.message}`);
+      }
+    });
+
+    row.querySelector('[data-action="delete"]').addEventListener('click', () => {
+      deleteSavedMatch(item.id);
+      renderSavedGamesList();
+      refreshSetupWidgets();
+    });
+
+    el.savedGamesList.appendChild(row);
+  }
+}
+
+el.btnSaveMatch.addEventListener('click', () => {
+  if (!game) return;
+  saveActiveMatch(game);
+  saveMatchToHistory(game);
+  const orig = el.btnSaveMatch.textContent;
+  el.btnSaveMatch.textContent = '✓ Saved';
+  setTimeout(() => {
+    el.btnSaveMatch.textContent = orig;
+  }, 1300);
+});
+
+el.btnOpenSaved.addEventListener('click', openSavedModal);
+el.btnSetupSaved.addEventListener('click', openSavedModal);
+el.btnCloseSaved.addEventListener('click', closeSavedModal);
+el.savedBackdrop.addEventListener('click', closeSavedModal);
+
+el.btnExportJson.addEventListener('click', () => {
+  const payload = buildExportPayload();
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStr = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `darts-scoreboard-backup-${dateStr}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+el.btnImportJson.addEventListener('click', () => {
+  el.inputImportFile.value = '';
+  el.inputImportFile.click();
+});
+
+el.inputImportFile.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const count = importMatchesFromPayload(parsed);
+    renderSavedGamesList();
+    refreshSetupWidgets();
+    alert(`Imported ${count} match${count === 1 ? '' : 'es'}!`);
+  } catch (err) {
+    alert(`Import failed: ${err.message}`);
+  }
+});
+
 // ================= CONTROLS =================
 el.dartSlots.addEventListener('click', (e) => {
   const slotBtn = e.target.closest('.dart-slot');
@@ -454,6 +646,7 @@ el.btnUndo.addEventListener('click', () => {
   editingSlotIdx = null;
   if (game.undo()) {
     el.modalWinner.classList.add('hidden');
+    persistLiveState();
     renderMatchUI();
   }
 });
@@ -473,13 +666,16 @@ el.btnToggleAudio.addEventListener('click', () => {
 
 el.btnNewGame.addEventListener('click', () => {
   cancelAutoAdvance();
+  if (game) persistLiveState();
   el.viewMatch.classList.remove('active');
   el.viewSetup.classList.add('active');
+  refreshSetupWidgets();
 });
 
 el.btnWinnerUndo.addEventListener('click', () => {
   if (game && game.undo()) {
     el.modalWinner.classList.add('hidden');
+    persistLiveState();
     renderMatchUI();
   }
 });
@@ -492,15 +688,18 @@ el.btnRematch.addEventListener('click', () => {
 
 el.btnWinnerNew.addEventListener('click', () => {
   cancelAutoAdvance();
+  clearActiveMatch();
   el.modalWinner.classList.add('hidden');
   el.viewMatch.classList.remove('active');
   el.viewSetup.classList.add('active');
+  refreshSetupWidgets();
 });
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
   if (!el.viewMatch.classList.contains('active')) return;
   if (!el.modalWinner.classList.contains('hidden')) return;
+  if (!el.modalSaved.classList.contains('hidden')) return;
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
 
   if (e.code === 'Space' || e.code === 'Enter') {
@@ -524,5 +723,12 @@ function escapeHtml(str) {
 }
 
 // ================= INIT =================
-loadSavedSetup();
+initSavedSetup();
 renderSetupPlayers();
+refreshSetupWidgets();
+
+// Auto-resume active unfinished match on page refresh
+const savedActive = loadActiveMatch();
+if (savedActive && !savedActive.isFinished) {
+  openMatchInstance(savedActive);
+}

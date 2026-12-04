@@ -6,6 +6,9 @@
 
 export class DartsGame {
   constructor(playerNames = ['Player 1', 'Player 2'], totalRounds = 10) {
+    this.id = `match_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.createdAt = new Date().toISOString();
+    this.updatedAt = this.createdAt;
     this.totalRounds = Math.max(1, Math.min(50, Math.floor(totalRounds) || 10));
     this.players = playerNames
       .map((name, idx) => (name || `Player ${idx + 1}`).trim() || `Player ${idx + 1}`)
@@ -20,6 +23,63 @@ export class DartsGame {
     this.currentPlayerIdx = 0;
     this.isFinished = false;
     this.history = []; // stack of snapshots for reliable undo
+  }
+
+  /**
+   * Serialize full game state (including undo history) for localStorage / JSON export.
+   */
+  toJSON() {
+    this.updatedAt = new Date().toISOString();
+    return {
+      version: 1,
+      id: this.id,
+      createdAt: this.createdAt,
+      updatedAt: this.updatedAt,
+      totalRounds: this.totalRounds,
+      currentRound: this.currentRound,
+      currentPlayerIdx: this.currentPlayerIdx,
+      isFinished: this.isFinished,
+      players: this.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        rounds: p.rounds.map((r) => r.map((d) => ({ ...d }))),
+      })),
+      history: this.history.slice(-40),
+    };
+  }
+
+  /**
+   * Rehydrate a DartsGame instance from a serialized JSON object.
+   */
+  static fromJSON(data) {
+    if (!data || !Array.isArray(data.players) || data.players.length === 0) {
+      throw new Error('Invalid saved match data');
+    }
+    const totalRounds = Math.max(1, Math.min(50, Math.floor(data.totalRounds) || 10));
+    const names = data.players.map((p, i) => p?.name || `Player ${i + 1}`);
+    const game = new DartsGame(names, totalRounds);
+
+    game.id = data.id || game.id;
+    game.createdAt = data.createdAt || game.createdAt;
+    game.updatedAt = data.updatedAt || game.createdAt;
+    game.currentRound = Math.max(0, Math.min(totalRounds - 1, Number(data.currentRound) || 0));
+    game.currentPlayerIdx = Math.max(0, Math.min(game.players.length - 1, Number(data.currentPlayerIdx) || 0));
+    game.isFinished = Boolean(data.isFinished);
+
+    game.players.forEach((p, idx) => {
+      const savedRounds = data.players[idx]?.rounds;
+      if (Array.isArray(savedRounds)) {
+        p.rounds = Array.from({ length: totalRounds }, (_, r) =>
+          Array.isArray(savedRounds[r]) ? savedRounds[r].slice(0, 3).map((d) => ({ ...d })) : []
+        );
+      }
+    });
+
+    if (Array.isArray(data.history)) {
+      game.history = data.history;
+    }
+
+    return game;
   }
 
   get currentPlayer() {
